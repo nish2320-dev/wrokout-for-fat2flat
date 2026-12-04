@@ -84,7 +84,8 @@ type Cloud = {
   /** Sends a message to the coach (and a notification to their phone). */
   sendToCoach: (body: string) => Promise<void>;
   /** Estimates a meal from a photo (base64 JPEG). Works without an account. */
-  analyzeMeal: (base64: string, diet?: string) => Promise<MealGuess>;
+  /** `details` and `previous` re-estimate the same photo with what the person told us ("made with Greek yogurt"). */
+  analyzeMeal: (base64: string, diet?: string, details?: string, previous?: MealGuessItem[]) => Promise<MealGuess>;
   /** Asks the AI assistant; works without an account. Resolves to its reply. */
   askAssistant: (turns: { role: 'user' | 'assistant'; content: string }[], context: string) => Promise<string>;
 };
@@ -498,8 +499,13 @@ export function CloudProvider({ children }: { children: ReactNode }) {
         if (token) await sendPush(token, membership.name, text);
       },
 
-      async analyzeMeal(base64, diet) {
-        const data = await callFunction(need(), 'analyze-meal', { image: base64, diet: diet ?? null }, 'Couldn’t read that photo. Check your connection and try again.');
+      async analyzeMeal(base64, diet, details, previous) {
+        const data = await callFunction(
+          need(),
+          'analyze-meal',
+          { image: base64, diet: diet ?? null, ...(details ? { details, previous: previous ?? [] } : {}) },
+          'Couldn’t read that photo. Check your connection and try again.',
+        );
         return data as MealGuess;
       },
 

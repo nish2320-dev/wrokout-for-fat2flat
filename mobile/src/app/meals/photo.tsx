@@ -14,7 +14,10 @@ import { Btn, Card, CardTitle, Label, Meta, Metric, Row, Screen } from '@/ui/kit
 import { useLogDay } from '@/ui/logDay';
 import { useLogMeal } from '@/ui/useLogMeal';
 
-type Phase = { step: 'pick' } | { step: 'reading'; uri: string } | { step: 'result'; uri: string; confidence: string; note: string };
+type Phase =
+  | { step: 'pick' }
+  | { step: 'reading'; uri: string; base64: string; again?: boolean }
+  | { step: 'result'; uri: string; base64: string; confidence: string; note: string };
 
 /** Photograph a meal, get an editable calorie and protein estimate, log it. */
 export default function MealPhoto() {
@@ -26,6 +29,7 @@ export default function MealPhoto() {
   const [phase, setPhase] = useState<Phase>({ step: 'pick' });
   const [items, setItems] = useState<MealGuessItem[]>([]);
   const [name, setName] = useState('');
+  const [details, setDetails] = useState('');
 
   if (!cloud.enabled) {
     return (
@@ -44,15 +48,31 @@ export default function MealPhoto() {
       Alert.alert('Couldn’t use that photo', base64 ? 'That photo is too large. Try a different one.' : 'Please try another one.');
       return;
     }
-    setPhase({ step: 'reading', uri });
+    setDetails('');
+    setPhase({ step: 'reading', uri, base64 });
     try {
       const guess = await cloud.analyzeMeal(base64, state.profile.diet);
       setItems(guess.items);
       setName(guess.items.map((i) => i.name).slice(0, 3).join(', ').slice(0, 60));
-      setPhase({ step: 'result', uri, confidence: guess.confidence, note: guess.note });
+      setPhase({ step: 'result', uri, base64, confidence: guess.confidence, note: guess.note });
     } catch (e) {
       setPhase({ step: 'pick' });
       Alert.alert('Couldn’t read that photo', errorText(e));
+    }
+  };
+
+  // same photo again, with what the person told us ("the dahi was made with Greek yogurt")
+  const recalculate = async () => {
+    if (phase.step !== 'result' || !details.trim()) return;
+    const before = phase;
+    setPhase({ step: 'reading', uri: before.uri, base64: before.base64, again: true });
+    try {
+      const guess = await cloud.analyzeMeal(before.base64, state.profile.diet, details.trim(), items);
+      setItems(guess.items);
+      setPhase({ ...before, confidence: guess.confidence, note: guess.note });
+    } catch (e) {
+      setPhase(before);
+      Alert.alert('Couldn’t recalculate', errorText(e));
     }
   };
 
@@ -132,7 +152,7 @@ export default function MealPhoto() {
         <Card>
           <Row style={{ justifyContent: 'flex-start', gap: 12 }}>
             <ActivityIndicator color={C.red} />
-            <Text style={s.reading}>Looking at your meal…</Text>
+            <Text style={s.reading}>{phase.again ? 'Recalculating with your details…' : 'Looking at your meal…'}</Text>
           </Row>
         </Card>
       ) : (
@@ -196,6 +216,22 @@ export default function MealPhoto() {
             )}
           </Card>
 
+          <Card style={{ gap: 8 }}>
+            <CardTitle>Something not right?</CardTitle>
+            <Meta>Tell us what’s in it or how it was made, and we’ll recalculate.</Meta>
+            <TextInput
+              value={details}
+              onChangeText={setDetails}
+              placeholder="e.g. The dahi was made with Greek yogurt, cooked in 1 tsp oil"
+              placeholderTextColor={C.faint}
+              style={[s.field, s.details]}
+              multiline
+              maxLength={300}
+              accessibilityLabel="Details about this meal"
+            />
+            <Btn label="Recalculate" icon="refresh" ghost onPress={recalculate} disabled={!details.trim()} />
+          </Card>
+
           <Card>
             <Label>Meal name</Label>
             <TextInput value={name} onChangeText={setName} placeholder="e.g. Chicken curry and rice" placeholderTextColor={C.faint} style={[s.field, { marginTop: 4 }]} maxLength={60} />
@@ -214,6 +250,7 @@ const s = StyleSheet.create({
   reading: { fontSize: 15, fontWeight: '700', color: C.ink },
   item: { paddingHorizontal: 14, paddingVertical: 12 },
   itemLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
+  details: { height: undefined, minHeight: 64, paddingTop: 10, paddingBottom: 10, textAlignVertical: 'top' },
   itemName: { fontSize: 15, fontWeight: '800', color: C.ink },
   field: {
     height: 42,

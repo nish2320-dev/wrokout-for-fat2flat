@@ -15,6 +15,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const DAILY_LIMIT = 25;
 /** ~5 MB of base64 is far more than a 1024 px JPEG needs. */
 const MAX_IMAGE_CHARS = 5_000_000;
+/** What the person can tell us about the meal ("made with Greek yogurt"). */
+const MAX_DETAILS = 300;
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -61,6 +63,19 @@ const SYSTEM = `You estimate the calories, protein, carbs and fat in photos of m
 
 Identify each food and drink you can see and estimate its portion from visual cues (plate size, utensils, hands). Give realistic estimates for typical home or restaurant preparation, including visible oil, ghee, butter, sauces and dressings. Keep each item's numbers consistent: calories should roughly equal 4 × protein + 4 × carbs + 9 × fat. If the photo is not food, return an empty items list with confidence "low" and a note saying so. Keep the note to one plain sentence.`;
 
+/** The text that goes with the photo: diet, then (on "Recalculate") the person's details and the estimate they're correcting. */
+export function prompt(diet: string | undefined, details: string, previous: string[]) {
+  const parts = [diet ?? '', 'Estimate this meal.'];
+  if (details) {
+    parts.push(
+      `The person who ate it adds these details. Treat them as facts about the meal (ingredients, how it was cooked, amounts) and use them to correct your estimate: <details>${details}</details>`,
+    );
+    if (previous.length) parts.push(`Your earlier estimate, before these details, was: ${previous.join('; ')}.`);
+    parts.push('In the note, say in a few words what you changed.');
+  }
+  return parts.filter(Boolean).join(' ');
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -71,7 +86,7 @@ Deno.serve(async (req) => {
   const user = auth?.user;
   if (!user) return json({ error: 'Please close and reopen the app, then try again.' }, 401);
 
-  let body: { image?: unknown; diet?: unknown };
+  let body: { image?: unknown; diet?: unknown; details?: unknown; previous?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -80,6 +95,14 @@ Deno.serve(async (req) => {
   const image = typeof body.image === 'string' ? body.image : '';
   if (!image || image.length > MAX_IMAGE_CHARS) return json({ error: 'That photo is too large or empty. Try another one.' }, 400);
   const diet = typeof body.diet === 'string' ? DIETS[body.diet] : undefined;
+  // "Recalculate": what the person told us about the meal, and the estimate they're correcting
+  const details = typeof body.details === 'string' ? body.details.trim().slice(0, MAX_DETAILS) : '';
+  const previous = Array.isArray(body.previous)
+    ? body.previous
+        .slice(0, 12)
+        .filter((i): i is Record<string, unknown> => !!i && typeof i === 'object')
+        .map((i) => `${String(i.name ?? '').slice(0, 60)} (${String(i.portion ?? '').slice(0, 40)}): ${Number(i.calories) || 0} kcal`)
+    : [];
 
   // fair-use limit per person per day
   const day = new Date().toISOString().slice(0, 10);
@@ -103,7 +126,7 @@ Deno.serve(async (req) => {
           role: 'user',
           content: [
             { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } },
-            { type: 'text', text: `${diet ? `${diet} ` : ''}Estimate this meal.` },
+            { type: 'text', text: prompt(diet, details, previous) },
           ],
         },
       ],
