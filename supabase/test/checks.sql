@@ -129,6 +129,11 @@ select set_config('request.jwt.claim.sub', :coach, false);
 select pg_temp.eq(send_coach_workout(array[:alice]::uuid[], 'Upper A', 'Go steady',
   '[{"exerciseId": "bench-press", "sets": 3, "reps": 8, "restSec": 90, "note": "Pause at the bottom", "extra": "dropped"}]'), 1, 'coach sends a workout');
 select pg_temp.eq((select count(*) from coach_workouts where items->0 ? 'extra'), 0, 'unknown fields are dropped');
+select pg_temp.eq(send_coach_workout(array[:alice]::uuid[], 'Custom', '',
+  '[{"exerciseId": "custom-abc123", "name": "Side ab crunch", "kind": "reps", "sets": 3, "reps": 15, "weight": 12.5}]'), 1, 'custom exercise with a suggested weight');
+select pg_temp.eq((select count(*) from coach_workouts where items->0->>'name' = 'Side ab crunch' and (items->0->>'weight')::numeric = 12.5), 1, 'custom name and weight are kept');
+delete from coach_workouts where name = 'Custom';
+select pg_temp.must_fail('select send_coach_workout(array[' || quote_literal(:alice) || ']::uuid[], ''X'', '''', ''[{"exerciseId": "squat", "sets": 3, "reps": 8, "kind": "dance"}]'')', 'unknown exercise kind');
 select pg_temp.must_fail('select send_coach_workout(array[' || quote_literal(:bob) || ']::uuid[], ''X'', '''', ''[{"exerciseId": "squat", "sets": 3, "reps": 8}]'')', 'send to someone who is not a client');
 select pg_temp.must_fail('select send_coach_workout(array[' || quote_literal(:alice) || ']::uuid[], ''X'', '''', ''[{"exerciseId": "squat", "sets": 50, "reps": 8}]'')', 'silly set count');
 select pg_temp.must_fail('select send_coach_workout(array[' || quote_literal(:alice) || ']::uuid[], ''X'', '''', ''[]'')', 'empty workout');

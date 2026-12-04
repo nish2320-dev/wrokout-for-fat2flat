@@ -187,15 +187,18 @@ export function Bars({ values, labels }: { values: number[]; labels: string[] })
     <View style={t.chart}>
       {values.map((v, i) => (
         <View key={i} style={t.chartCol}>
-          <View
-            style={[
-              t.chartBar,
-              // an empty week still needs a visible stub, or the axis reads as broken
-              { height: `${Math.max(3, (v / max) * 100)}%` },
-              v === 0 && t.chartBarEmpty,
-              i === values.length - 1 && t.chartBarCurrent,
-            ]}
-          />
+          {/* bars grow inside their own area, so the tallest never reaches past the chart into the text above */}
+          <View style={t.chartArea}>
+            <View
+              style={[
+                t.chartBar,
+                // an empty week still needs a visible stub, or the axis reads as broken
+                { height: `${Math.max(3, (v / max) * 100)}%` },
+                v === 0 && t.chartBarEmpty,
+                i === values.length - 1 && t.chartBarCurrent,
+              ]}
+            />
+          </View>
           <Text style={t.chartX}>{labels[i]}</Text>
         </View>
       ))}
@@ -347,6 +350,7 @@ const t = StyleSheet.create({
 
   chart: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, height: 128 },
   chartCol: { flex: 1, height: '100%', justifyContent: 'flex-end', alignItems: 'center', gap: 6 },
+  chartArea: { flex: 1, width: '100%', justifyContent: 'flex-end' },
   chartBar: { width: '100%', borderRadius: 6, backgroundColor: C.red },
   chartBarCurrent: { backgroundColor: '#F3B7B2' },
   chartBarEmpty: { backgroundColor: C.line2 },

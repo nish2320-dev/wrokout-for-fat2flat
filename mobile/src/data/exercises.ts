@@ -406,14 +406,29 @@ export const EXERCISES: Exercise[] = [
            'Log the total minutes.'] },
 ];
 
-export const byId = (id: string) => EXERCISES.find((e) => e.id === id);
+/**
+ * Exercises the user added themselves (ids start with "custom-"). The store
+ * keeps them and registers them here, so everything that looks an exercise up
+ * finds them too.
+ */
+let CUSTOM: Exercise[] = [];
+export const setCustomExercises = (list: Exercise[]) => {
+  CUSTOM = list;
+};
+export const isCustom = (id: string) => id.startsWith('custom-');
 
-export const exerciseName = (id: string) => byId(id)?.name ?? 'Exercise';
+/** The library plus the user's own exercises. */
+export const allExercises = () => (CUSTOM.length ? [...EXERCISES, ...CUSTOM] : EXERCISES);
+
+export const byId = (id: string) => EXERCISES.find((e) => e.id === id) ?? CUSTOM.find((e) => e.id === id);
+
+/** The exercise's name; `fallback` (the name saved with a logged exercise) covers someone else's custom exercise. */
+export const exerciseName = (id: string, fallback?: string) => byId(id)?.name ?? fallback ?? 'Exercise';
 
 export const equipmentLabel = (k: Equipment) =>
   EQUIPMENT.find((e) => e.key === k)?.label ?? k;
 
-export const kindOf = (id: string): ExerciseKind => byId(id)?.kind ?? 'reps';
+export const kindOf = (id: string, fallback?: ExerciseKind): ExerciseKind => byId(id)?.kind ?? fallback ?? 'reps';
 
 /** "Reps", "Seconds" or "Minutes": what the number in a set means. */
 export const amountLabel = (kind: ExerciseKind) => (kind === 'hold' ? 'Seconds' : kind === 'cardio' ? 'Minutes' : 'Reps');

@@ -8,7 +8,7 @@ import { listClients, markDraft, sendWorkout, type ClientRow } from '@/cloud/coa
 import { useCloud } from '@/cloud/CloudProvider';
 import { errorText } from '@/cloud/supabase';
 import { cleanItems, DEFAULT_REST, describe, MAX_ITEMS, REST_CHOICES, type CoachWorkoutItem } from '@/data/coachWorkouts';
-import { amountLabel, byId, EQUIPMENT, EXERCISES, equipmentLabel, MUSCLES, muscleLabel, type Exercise, type Muscle } from '@/data/exercises';
+import { allExercises, amountLabel, byId, EQUIPMENT, equipmentLabel, isCustom, MUSCLES, muscleLabel, type Exercise, type Muscle } from '@/data/exercises';
 import { FOCUS, generate, type Focus } from '@/data/generator';
 import { useStore } from '@/data/store';
 import { C, S } from '@/theme';
@@ -16,12 +16,15 @@ import { Btn, Card, CardTitle, Eyebrow, Meta, Name, Pill, Row, Screen } from '@/
 
 const restLabel = (sec: number) => (sec >= 60 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : `${sec}s`);
 
-const newItem = (e: Exercise): CoachWorkoutItem =>
-  e.kind === 'cardio'
+const newItem = (e: Exercise): CoachWorkoutItem => ({
+  ...(e.kind === 'cardio'
     ? { exerciseId: e.id, sets: 1, reps: 20, restSec: 0 }
     : e.kind === 'hold'
       ? { exerciseId: e.id, sets: 2, reps: 30, restSec: 30 }
-      : { exerciseId: e.id, sets: 3, reps: e.compound ? 8 : 12, restSec: e.compound ? 120 : 60 };
+      : { exerciseId: e.id, sets: 3, reps: e.compound ? 8 : 12, restSec: e.compound ? 120 : 60 }),
+  // the user's own exercises travel with their name, so clients see it too
+  ...(isCustom(e.id) ? { name: e.name, ...(e.kind ? { kind: e.kind } : {}) } : {}),
+});
 
 /** The coach builds a workout from the exercise library and sends it to one or more clients. */
 export default function CoachBuildWorkout() {
@@ -191,7 +194,7 @@ export function WorkoutBuilder({ mine = false, to, copy, editId, draftId }: { mi
             <Row>
               <View style={{ flex: 1 }}>
                 <Name>
-                  {i + 1}. {ex?.name ?? 'Exercise'}
+                  {i + 1}. {ex?.name ?? it.name ?? 'Exercise'}
                 </Name>
                 {ex ? <Meta>{muscleLabel(ex.muscle)} · {equipmentLabel(ex.equipment)}</Meta> : null}
               </View>
@@ -202,15 +205,15 @@ export function WorkoutBuilder({ mine = false, to, copy, editId, draftId }: { mi
             <Row style={{ gap: 10 }}>
               <Stepper label="Sets" value={it.sets} min={1} max={10} onChange={(sets) => patch(i, { sets })} />
               <Stepper
-                label={amountLabel(ex?.kind ?? 'reps')}
+                label={amountLabel(ex?.kind ?? it.kind ?? 'reps')}
                 value={it.reps}
                 min={1}
-                max={ex?.kind ? 600 : 100}
-                step={ex?.kind ? 5 : 1}
+                max={(ex?.kind ?? it.kind ?? 'reps') !== 'reps' ? 600 : 100}
+                step={(ex?.kind ?? it.kind ?? 'reps') !== 'reps' ? 5 : 1}
                 onChange={(reps) => patch(i, { reps })}
               />
             </Row>
-            {ex?.kind === 'cardio' ? null : (
+            {(ex?.kind ?? it.kind) === 'cardio' ? null : (
               <View style={{ gap: 6 }}>
                 <Eyebrow>Rest between sets</Eyebrow>
                 <View style={s.chips}>
@@ -327,7 +330,7 @@ function ExercisePicker({ visible, onClose, onPick }: { visible: boolean; onClos
   const [muscle, setMuscle] = useState<Muscle | null>(null);
   const list = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return EXERCISES.filter((e) => (!muscle || e.muscle === muscle) && words.every((w) => e.name.toLowerCase().includes(w)));
+    return allExercises().filter((e) => (!muscle || e.muscle === muscle) && words.every((w) => e.name.toLowerCase().includes(w)));
   }, [q, muscle]);
 
   return (

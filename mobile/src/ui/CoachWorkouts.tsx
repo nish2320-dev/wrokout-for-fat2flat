@@ -47,7 +47,7 @@ export function CoachWorkoutsCard({ compact = false }: { compact?: boolean }) {
             <View style={{ gap: 2 }}>
               {w.items.map((it, j) => (
                 <Meta key={`${it.exerciseId}-${j}`}>
-                  {j + 1}. {exerciseName(it.exerciseId)} · {schemeText(kindOf(it.exerciseId), it.sets, it.reps)}
+                  {j + 1}. {exerciseName(it.exerciseId, it.name)} · {schemeText(kindOf(it.exerciseId, it.kind), it.sets, it.reps)}
                 </Meta>
               ))}
             </View>

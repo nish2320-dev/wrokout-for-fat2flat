@@ -3,16 +3,16 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { EXERCISES, MUSCLES, Muscle, equipmentLabel } from '@/data/exercises';
+import { allExercises, MUSCLES, Muscle, equipmentLabel, isCustom } from '@/data/exercises';
 import { useCloud } from '@/cloud/CloudProvider';
 import { useActiveWorkout, useStore } from '@/data/store';
 import { C } from '@/theme';
-import { Card, Empty, Eyebrow, Meta, Name, Pill, Row, Screen, Tag } from '@/ui/kit';
+import { Btn, Card, Empty, Eyebrow, Meta, Name, Pill, Row, Screen, Tag } from '@/ui/kit';
 
 export default function LibraryScreen() {
   const router = useRouter();
   const { pick } = useLocalSearchParams<{ pick?: string }>();
-  const { addExercise } = useStore();
+  const { state, addExercise } = useStore();
   const cloud = useCloud();
   const active = useActiveWorkout();
   const picking = pick === '1' && active !== null;
@@ -22,7 +22,7 @@ export default function LibraryScreen() {
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matched = EXERCISES.filter(
+    const matched = allExercises().filter(
       (e) =>
         (muscle === 'all' || e.muscle === muscle) &&
         (q === '' || e.name.toLowerCase().includes(q)),
@@ -31,7 +31,9 @@ export default function LibraryScreen() {
       ...m,
       items: matched.filter((e) => e.muscle === m.key),
     })).filter((g) => g.items.length > 0);
-  }, [query, muscle]);
+    // the user's own exercises live in the store; re-run when they change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, muscle, state.customExercises]);
 
   const onSelect = (id: string) => {
     if (picking) {
@@ -51,12 +53,19 @@ export default function LibraryScreen() {
         </View>
       ) : null}
 
+      <Btn
+        label="Add your own exercise"
+        icon="add"
+        ghost
+        onPress={() => router.push({ pathname: '/workout/custom', params: picking ? { pick: '1' } : {} })}
+      />
+
       <View style={s.search}>
         <Ionicons name="search" size={16} color={C.muted} />
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder={`Search ${EXERCISES.length} exercises`}
+          placeholder={`Search ${allExercises().length} exercises`}
           placeholderTextColor={C.muted}
           style={s.searchInput}
           autoCorrect={false}
@@ -109,6 +118,7 @@ export default function LibraryScreen() {
                     <Meta>
                       {equipmentLabel(e.equipment)} · {e.kind === 'hold' ? 'Timed' : e.kind === 'cardio' ? 'Minutes' : e.compound ? 'Compound' : 'Isolation'}
                       {cloud.videos[e.id] ? ` · ${cloud.coach ? 'Your video' : 'Coach video'}` : ''}
+                      {isCustom(e.id) ? ' · Yours' : ''}
                     </Meta>
                   </View>
                   {picking ? (

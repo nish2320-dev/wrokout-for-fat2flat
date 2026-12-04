@@ -1,11 +1,15 @@
-import type { Equipment } from './exercises';
+import type { Equipment, Exercise } from './exercises';
 import type { Diet } from './mealplan';
 
 /** For holds `reps` is seconds and for cardio it's minutes; `dist` is a cardio distance in miles (lb users) or km. */
 export type SetEntry = { reps: number; weight: number; done: boolean; dist?: number };
 
-/** `restSec` and `note` come from a coach-built workout. */
-export type LoggedExercise = { exerciseId: string; sets: SetEntry[]; restSec?: number; note?: string };
+/**
+ * `restSec` and `note` come from a coach-built workout. `name` and `kind` are
+ * kept for exercises someone added themselves, so they read right on other
+ * phones (the coach's) that don't have that exercise.
+ */
+export type LoggedExercise = { exerciseId: string; sets: SetEntry[]; restSec?: number; note?: string; name?: string; kind?: 'reps' | 'hold' | 'cardio' };
 
 export type Workout = {
   id: string;
@@ -111,7 +115,7 @@ export type MyWorkout = {
   id: string;
   name: string;
   note?: string;
-  items: { exerciseId: string; sets: number; reps: number; restSec?: number; note?: string }[];
+  items: { exerciseId: string; sets: number; reps: number; restSec?: number; note?: string; name?: string; kind?: 'reps' | 'hold' | 'cardio'; weight?: number }[];
   updatedAt: number;
 };
 
@@ -182,6 +186,8 @@ export type AppState = {
   water?: WaterDay[];
   /** Meals the user built and saved, newest first. */
   myMeals?: MyMeal[];
+  /** Exercises the user added themselves. */
+  customExercises?: Exercise[];
   /** Workouts the user built and saved, newest first. */
   myWorkouts?: MyWorkout[];
   /** Conversation with the AI assistant (newest last), kept on the phone. */

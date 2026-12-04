@@ -47,7 +47,12 @@ export function snapshot(state: AppState, now: number, sharePhotos: boolean): Sh
         finishedAt: w.finishedAt,
         ...(w.sessionKey ? { sessionKey: w.sessionKey } : {}),
         ...(w.coachWorkoutId ? { coachWorkoutId: w.coachWorkoutId } : {}),
-        exercises: w.exercises.map((e) => ({ exerciseId: e.exerciseId, sets: e.sets.filter((x) => x.done) })),
+        exercises: w.exercises.map((e) => ({
+          exerciseId: e.exerciseId,
+          sets: e.sets.filter((x) => x.done),
+          ...(e.name ? { name: e.name } : {}),
+          ...(e.kind ? { kind: e.kind } : {}),
+        })),
       })),
     meals: state.meals.filter((m) => m.at >= since(30)),
     weighIns: state.weighIns.filter((x) => x.at >= since(365)),

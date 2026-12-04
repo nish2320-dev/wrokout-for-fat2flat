@@ -8,7 +8,7 @@ import { ActivityIndicator, Alert, Linking, StyleSheet, Text, View } from 'react
 import { useCloud } from '@/cloud/CloudProvider';
 import { errorText } from '@/cloud/supabase';
 
-import { byId, equipmentLabel, muscleLabel, STRENGTH_GROUPS } from '@/data/exercises';
+import { byId, equipmentLabel, isCustom, muscleLabel, STRENGTH_GROUPS } from '@/data/exercises';
 import { personalRecords } from '@/data/stats';
 import { useActiveWorkout, useStore } from '@/data/store';
 import { fmtWeight } from '@/data/units';
@@ -76,6 +76,10 @@ export default function ExerciseGuide() {
           ))}
         </View>
       </Card>
+
+      {isCustom(exercise.id) ? (
+        <Btn label="Edit this exercise" icon="create-outline" ghost onPress={() => router.push({ pathname: '/workout/custom', params: { edit: exercise.id } })} />
+      ) : null}
 
       <VideoCard exerciseId={exercise.id} name={exercise.name} isYoga={exercise.muscle === 'yoga'} />
 

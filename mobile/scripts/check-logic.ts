@@ -4,7 +4,7 @@ declare const require: (m: string) => { readFileSync(p: string, enc: string): st
 
 import { generate, planToExercises } from '../src/data/generator';
 import { workoutActivity } from '../src/data/health';
-import { byId as exById, schemeText } from '../src/data/exercises';
+import { byId as exById, schemeText, setCustomExercises, exerciseName, allExercises } from '../src/data/exercises';
 import { personalRecords, streak, thisWeek, todayMacros, volume, weeklyVolume } from '../src/data/stats';
 import { AppState, initialState } from '../src/data/types';
 import { convertUnits, fmtWeight } from '../src/data/units';
@@ -463,7 +463,7 @@ const adhoc = { id: 'h', name: 'Garage session', startedAt: now - 3600000, exerc
   { exerciseId: 'plank', sets: [{ reps: 45, weight: 0, done: false }] },
   { exerciseId: 'downward-dog', sets: [{ reps: 30, weight: 0, done: true }], restSec: 15 },
 ] };
-eq('my workouts: a finished workout becomes a reusable plan', itemsFromWorkout(adhoc), [{ exerciseId: 'goblet-squat', sets: 2, reps: 12, restSec: 90 }, { exerciseId: 'downward-dog', sets: 1, reps: 30, restSec: 15 }]);
+eq('my workouts: a finished workout becomes a reusable plan, remembering the weight used', itemsFromWorkout(adhoc), [{ exerciseId: 'goblet-squat', sets: 2, reps: 12, restSec: 90, weight: 45 }, { exerciseId: 'downward-dog', sets: 1, reps: 30, restSec: 15 }]);
 eq('my workouts: and starts again as fresh sets', toExercises(itemsFromWorkout(adhoc))[0].sets.map((x) => [x.reps, x.done]), [[12, false], [12, false]]);
 
 // --- my meals & recent foods ---
@@ -530,6 +530,16 @@ eq('pings: check-in text', newPings(seen0, checked, 'Priya', now)[0].text, 'Priy
 const synced = { ...base, weighIns: [...base.weighIns, { at: now - 3600000, weight: 169 }, { at: now - 1800000, weight: 168.8 }] };
 eq('pings: a burst of weigh-ins sends one', newPings(seen0, synced, 'Priya', now).length, 1);
 eq('pings: old entries (a health app catching up) don\'t ping', newPings(seen0, { ...base, weighIns: [...base.weighIns, { at: now - 3 * DAY, weight: 169 }] }, 'Priya', now), []);
+
+// --- custom exercises ---
+setCustomExercises([{ id: 'custom-abc', name: 'Side ab crunch', muscle: 'core', equipment: 'bodyweight', compound: false, cues: [] }]);
+eq('custom: found like any exercise', [exById('custom-abc')?.name, allExercises().length], ['Side ab crunch', EXERCISES.length + 1]);
+eq('custom: a coach item keeps its name (for the client\'s phone)', cleanItems([{ exerciseId: 'custom-abc', sets: 3, reps: 15 }])[0].name, 'Side ab crunch');
+setCustomExercises([]);
+eq('custom: someone else\'s custom exercise shows by the name it was sent with', [cleanItems([{ exerciseId: 'custom-xyz', name: 'Cable kickback (ankle cuff)', sets: 3, reps: 12, weight: 15 }]).length, exerciseName('custom-xyz', 'Cable kickback (ankle cuff)')], [1, 'Cable kickback (ankle cuff)']);
+eq('custom: without a name it is dropped', cleanItems([{ exerciseId: 'custom-xyz', sets: 3, reps: 12 }]).length, 0);
+eq('custom: suggested weight fills the sets', toExercises([{ exerciseId: 'bench-press', sets: 2, reps: 8, weight: 135 }])[0].sets.map((x) => x.weight), [135, 135]);
+eq('custom: the coach sees the name in the snapshot', snapshot({ ...initialState, workouts: [{ id: 'q', name: 'Abs', startedAt: now - 100000, finishedAt: now - 60000, exercises: [{ exerciseId: 'custom-xyz', name: 'Side ab crunch', sets: [{ reps: 15, weight: 0, done: true }] }] }] }, now, false).workouts[0].exercises[0].name, 'Side ab crunch');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

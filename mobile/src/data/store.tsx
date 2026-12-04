@@ -1,4 +1,4 @@
-import { kindOf } from './exercises';
+import { exerciseName, isCustom, kindOf, setCustomExercises, type Exercise } from './exercises';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   createContext,
@@ -40,6 +40,9 @@ type Store = {
   /** Saves (adds or replaces by id) one of the user's own workouts. Returns its id. */
   saveMyWorkout: (w: Omit<MyWorkout, 'id' | 'updatedAt'> & { id?: string }) => string;
   deleteMyWorkout: (id: string) => void;
+  /** Adds (or, with an id, updates) one of the user's own exercises. Returns its id. */
+  saveCustomExercise: (e: Omit<Exercise, 'id' | 'compound'> & { id?: string }) => string;
+  deleteCustomExercise: (id: string) => void;
   /** Saves (adds or replaces by id) one of the user's own meals. Returns its id. */
   saveMyMeal: (m: Omit<MyMeal, 'id' | 'updatedAt'> & { id?: string }) => string;
   deleteMyMeal: (id: string) => void;
@@ -78,6 +81,8 @@ const Ctx = createContext<Store | null>(null);
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppState>(initialState);
   const [ready, setReady] = useState(false);
+  // make the user's own exercises findable everywhere, before anything renders with them
+  setCustomExercises(state.customExercises ?? []);
   const hydrated = useRef(false);
 
   // load once
@@ -152,7 +157,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     addExercise(exerciseId) {
       patchActive((w) => ({
         ...w,
-        exercises: [...w.exercises, { exerciseId, sets: [{ reps: { reps: 10, hold: 30, cardio: 20 }[kindOf(exerciseId)], weight: 0, done: false }] }],
+        exercises: [
+          ...w.exercises,
+          {
+            exerciseId,
+            sets: [{ reps: { reps: 10, hold: 30, cardio: 20 }[kindOf(exerciseId)], weight: 0, done: false }],
+            // a custom exercise keeps its name and kind with the workout
+            ...(isCustom(exerciseId) ? { name: exerciseName(exerciseId), kind: kindOf(exerciseId) } : {}),
+          },
+        ],
       }));
     },
 
@@ -215,6 +228,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     deleteMyMeal(id) {
       setState((s) => ({ ...s, myMeals: (s.myMeals ?? []).filter((x) => x.id !== id) }));
+    },
+
+    saveCustomExercise(e) {
+      const id = e.id ?? `custom-${uid()}`;
+      const saved: Exercise = { ...e, id, compound: false };
+      setState((s) => ({ ...s, customExercises: [...(s.customExercises ?? []).filter((x) => x.id !== id), saved] }));
+      return id;
+    },
+
+    deleteCustomExercise(id) {
+      setState((s) => ({ ...s, customExercises: (s.customExercises ?? []).filter((x) => x.id !== id) }));
     },
 
     deleteMyWorkout(id) {

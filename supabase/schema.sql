@@ -341,6 +341,10 @@ begin
       or (v_item->>'reps') !~ '^[0-9]+$' or (v_item->>'reps')::int not between 1 and 600
       or coalesce(v_item->>'restSec', '0') !~ '^[0-9]+$' or coalesce(v_item->>'restSec', '0')::int > 600
       or char_length(coalesce(v_item->>'note', '')) > 200
+      -- custom exercises carry their name and kind; weight is a suggestion
+      or char_length(coalesce(v_item->>'name', '')) > 60
+      or coalesce(v_item->>'kind', 'reps') not in ('reps', 'hold', 'cardio')
+      or coalesce(v_item->>'weight', '0') !~ '^[0-9]+(\.[0-9]+)?$' or coalesce(v_item->>'weight', '0')::numeric > 2000
     then
       raise exception 'One of the exercises has a problem. Check the sets, reps and notes.';
     end if;
@@ -350,7 +354,10 @@ begin
       'sets', (v_item->>'sets')::int,
       'reps', (v_item->>'reps')::int,
       'restSec', (v_item->>'restSec')::int,
-      'note', nullif(v_item->>'note', '')
+      'note', nullif(v_item->>'note', ''),
+      'name', nullif(v_item->>'name', ''),
+      'kind', nullif(v_item->>'kind', ''),
+      'weight', (v_item->>'weight')::numeric
     ));
   end loop;
   if exists (

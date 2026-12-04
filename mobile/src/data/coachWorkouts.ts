@@ -1,4 +1,4 @@
-import { byId, schemeText } from './exercises';
+import { byId, isCustom, schemeText } from './exercises';
 import type { LoggedExercise, Workout } from './types';
 
 /** One exercise in a workout a coach built: what to do and how. */
@@ -9,6 +9,11 @@ export type CoachWorkoutItem = {
   /** Rest between sets, in seconds. */
   restSec?: number;
   note?: string;
+  /** For an exercise someone added themselves: its name and how it's logged. */
+  name?: string;
+  kind?: 'reps' | 'hold' | 'cardio';
+  /** Suggested weight per set (lb or kg, the user's units). */
+  weight?: number;
 };
 
 /** A workout a coach sent to a client (a row of coach_workouts). */
@@ -30,10 +35,15 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, M
 /** Cleans up a coach's items: known exercises only, numbers in range, short notes. Same limits as the server. */
 export function cleanItems(items: CoachWorkoutItem[]): CoachWorkoutItem[] {
   return items
-    .filter((i) => byId(i.exerciseId))
+    // library exercises, or custom ones that carry their name
+    .filter((i) => byId(i.exerciseId) || (isCustom(i.exerciseId) && (i.name ?? '').trim()))
     .slice(0, MAX_ITEMS)
     .map((i) => {
       const note = (i.note ?? '').trim().slice(0, 200);
+      const custom = isCustom(i.exerciseId);
+      const name = custom ? (i.name ?? byId(i.exerciseId)?.name ?? '').trim().slice(0, 60) : '';
+      const kind = custom ? (i.kind ?? byId(i.exerciseId)?.kind) : undefined;
+      const weight = i.weight !== undefined && i.weight > 0 ? Math.min(2000, Math.round(i.weight * 10) / 10) : undefined;
       return {
         exerciseId: i.exerciseId,
         sets: clamp(i.sets || 1, 1, 10),
@@ -41,6 +51,9 @@ export function cleanItems(items: CoachWorkoutItem[]): CoachWorkoutItem[] {
         reps: clamp(i.reps || 1, 1, 600),
         restSec: clamp(i.restSec ?? DEFAULT_REST, 0, 600),
         ...(note ? { note } : {}),
+        ...(name ? { name } : {}),
+        ...(kind && kind !== 'reps' ? { kind } : {}),
+        ...(weight !== undefined ? { weight } : {}),
       };
     });
 }
@@ -49,9 +62,11 @@ export function cleanItems(items: CoachWorkoutItem[]): CoachWorkoutItem[] {
 export const toExercises = (items: CoachWorkoutItem[]): LoggedExercise[] =>
   cleanItems(items).map((i) => ({
     exerciseId: i.exerciseId,
-    sets: Array.from({ length: i.sets }, () => ({ reps: i.reps, weight: 0, done: false })),
+    sets: Array.from({ length: i.sets }, () => ({ reps: i.reps, weight: i.weight ?? 0, done: false })),
     restSec: i.restSec,
     ...(i.note ? { note: i.note } : {}),
+    ...(i.name ? { name: i.name } : {}),
+    ...(i.kind ? { kind: i.kind } : {}),
   }));
 
 export const totalSets = (items: CoachWorkoutItem[]) => items.reduce((n, i) => n + i.sets, 0);
@@ -61,7 +76,7 @@ export function describe(items: CoachWorkoutItem[]) {
   const sets = totalSets(items);
   // a set takes about 45 s (or its hold time, or its cardio minutes) plus its rest
   const seconds = items.reduce((t, i) => {
-    const kind = byId(i.exerciseId)?.kind;
+    const kind = byId(i.exerciseId)?.kind ?? i.kind;
     const work = kind === 'cardio' ? i.reps * 60 : kind === 'hold' ? i.reps : 45;
     return t + i.sets * (work + (kind === 'cardio' ? 0 : (i.restSec ?? DEFAULT_REST)));
   }, 0);
@@ -85,8 +100,8 @@ export function resultLines(w: Workout, units: string) {
     .filter((e) => e.sets.length > 0)
     .map((e) => {
       const top = e.sets.reduce((a, b) => (b.weight > a.weight || (b.weight === a.weight && b.reps > a.reps) ? b : a));
-      const name = byId(e.exerciseId)?.name ?? 'Exercise';
-      const kind = byId(e.exerciseId)?.kind ?? 'reps';
+      const name = byId(e.exerciseId)?.name ?? e.name ?? 'Exercise';
+      const kind = byId(e.exerciseId)?.kind ?? e.kind ?? 'reps';
       if (kind === 'cardio') {
         const mins = e.sets.reduce((n, x) => n + x.reps, 0);
         const dist = e.sets.reduce((n, x) => n + (x.dist ?? 0), 0);
@@ -103,6 +118,16 @@ export function itemsFromWorkout(w: Workout): CoachWorkoutItem[] {
     w.exercises
       .map((e) => ({ e, done: e.sets.filter((x) => x.done) }))
       .filter(({ done }) => done.length > 0)
-      .map(({ e, done }) => ({ exerciseId: e.exerciseId, sets: done.length, reps: done[0].reps, restSec: e.restSec, ...(e.note ? { note: e.note } : {}) })),
+      .map(({ e, done }) => ({
+        exerciseId: e.exerciseId,
+        sets: done.length,
+        reps: done[0].reps,
+        restSec: e.restSec,
+        ...(e.note ? { note: e.note } : {}),
+        ...(e.name ? { name: e.name } : {}),
+        ...(e.kind ? { kind: e.kind } : {}),
+        // the heaviest weight they used becomes the suggestion next time
+        ...(Math.max(...done.map((x) => x.weight)) > 0 ? { weight: Math.max(...done.map((x) => x.weight)) } : {}),
+      })),
   );
 }

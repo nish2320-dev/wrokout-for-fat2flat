@@ -107,8 +107,8 @@ export default function ActiveWorkoutScreen() {
   const onToggle = (ei: number, si: number, wasDone: boolean) => {
     toggleSetDone(ei, si);
     if (wasDone) setRestEndsAt(null);
-    else if (kindOf(workout.exercises[ei].exerciseId) === 'hold') startRest(workout.exercises[ei].sets[si]?.reps ?? 30, 'Hold');
-    else if (kindOf(workout.exercises[ei].exerciseId) !== 'cardio') startRest(workout.exercises[ei]?.restSec ?? REST_SECONDS);
+    else if (kindOf(workout.exercises[ei].exerciseId, workout.exercises[ei].kind) === 'hold') startRest(workout.exercises[ei].sets[si]?.reps ?? 30, 'Hold');
+    else if (kindOf(workout.exercises[ei].exerciseId, workout.exercises[ei].kind) !== 'cardio') startRest(workout.exercises[ei]?.restSec ?? REST_SECONDS);
   };
 
   const confirmFinish = () => {
@@ -206,7 +206,7 @@ export default function ActiveWorkoutScreen() {
       ) : (
         workout.exercises.map((ex, ei) => {
           const meta = byId(ex.exerciseId);
-          const kind = meta?.kind ?? 'reps';
+          const kind = meta?.kind ?? ex.kind ?? 'reps';
           const best = previousBest(state, ex.exerciseId, workout.startedAt);
           const heaviest = Math.max(0, ...ex.sets.filter((x) => x.done).map((x) => x.weight));
           const isPR = best !== null && heaviest > best.weight;
@@ -215,7 +215,7 @@ export default function ActiveWorkoutScreen() {
             <Card key={`${ex.exerciseId}-${ei}`} flush>
               <Row style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
                 <View style={{ flex: 1 }}>
-                  <CardTitle>{exerciseName(ex.exerciseId)}</CardTitle>
+                  <CardTitle>{exerciseName(ex.exerciseId, ex.name)}</CardTitle>
                   <Meta>
                     {kind === 'hold'
                       ? 'Seconds per set · Log starts the hold timer'
@@ -234,14 +234,14 @@ export default function ActiveWorkoutScreen() {
                   onPress={() => router.push({ pathname: '/exercise/[id]', params: { id: ex.exerciseId } })}
                   hitSlop={10}
                   style={{ marginLeft: 8 }}
-                  accessibilityLabel={`How to do ${exerciseName(ex.exerciseId)}`}>
+                  accessibilityLabel={`How to do ${exerciseName(ex.exerciseId, ex.name)}`}>
                   <Ionicons name={cloud.videos[ex.exerciseId] ? 'play-circle-outline' : 'information-circle-outline'} size={19} color={C.muted} />
                 </Pressable>
                 <Pressable
                   onPress={() => removeExercise(ei)}
                   hitSlop={10}
                   style={{ marginLeft: 8 }}
-                  accessibilityLabel={`Remove ${exerciseName(ex.exerciseId)}`}>
+                  accessibilityLabel={`Remove ${exerciseName(ex.exerciseId, ex.name)}`}>
                   <Ionicons name="close" size={17} color={C.faint} />
                 </Pressable>
               </Row>
