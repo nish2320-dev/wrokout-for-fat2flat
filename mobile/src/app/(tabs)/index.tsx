@@ -12,6 +12,7 @@ import { TodayActivity } from '@/ui/ActivityCard';
 import { AskCard } from '@/ui/AskCard';
 import { WaterCard } from '@/ui/WaterCard';
 import { WelcomeTour } from '@/ui/WelcomeTour';
+import { WorkoutRow } from '@/ui/WorkoutRow';
 import { BadgeCelebration } from '@/ui/Badges';
 import { AiCheckinsCard, CoachNoteCard, CoachTargetsCard } from '@/ui/CoachNoteCard';
 import { CoachWorkoutsCard } from '@/ui/CoachWorkouts';
@@ -121,7 +122,7 @@ export default function HomeScreen() {
         <Row style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
           <CardTitle>Recent workouts</CardTitle>
           {done.length > 0 ? (
-            <Link href="/progress" style={s.seeAll}>
+            <Link href="/workout/history" style={s.seeAll}>
               See all
             </Link>
           ) : null}
@@ -134,20 +135,7 @@ export default function HomeScreen() {
             body="Generate a plan or start an empty workout — it'll show up here once you finish."
           />
         ) : (
-          recent.map((w) => (
-            <View key={w.id} style={s.listRow}>
-              <View style={s.thumb}>
-                <Ionicons name="barbell" size={20} color={C.red} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Name>{w.name}</Name>
-                <Meta>
-                  {fmtDate(w.finishedAt!)} · {setCount(w)} sets · {fmtVolume(volume(w))} {state.profile.units}
-                </Meta>
-              </View>
-              <Tag tone="grey" label={`${durationMin(w)} min`} />
-            </View>
-          ))
+          recent.map((w) => <WorkoutRow key={w.id} w={w} units={state.profile.units} />)
         )}
       </Card>
 

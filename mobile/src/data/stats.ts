@@ -139,12 +139,13 @@ export const fmtDate = (t: number) =>
  * `before`), for "Last time" hints and filling in today's weights.
  */
 export function lastSession(s: AppState, exerciseId: string, before: number): { at: number; sets: { reps: number; weight: number }[] } | null {
+  let best: { at: number; sets: { reps: number; weight: number }[] } | null = null;
   for (const w of finished(s)) {
-    if (w.finishedAt! >= before) continue;
+    if (w.finishedAt! >= before || (best && w.finishedAt! <= best.at)) continue;
     const ex = w.exercises.find((e) => e.exerciseId === exerciseId && e.sets.some((x) => x.done));
-    if (ex) return { at: w.finishedAt!, sets: ex.sets.filter((x) => x.done).map((x) => ({ reps: x.reps, weight: x.weight })) };
+    if (ex) best = { at: w.finishedAt!, sets: ex.sets.filter((x) => x.done).map((x) => ({ reps: x.reps, weight: x.weight })) };
   }
-  return null;
+  return best;
 }
 
 /** Today's sets with weights filled in from last time where none was given (weights only; reps stay as planned). */

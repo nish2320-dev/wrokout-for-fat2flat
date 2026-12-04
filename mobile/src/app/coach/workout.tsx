@@ -11,6 +11,7 @@ import { cleanItems, DEFAULT_REST, describe, MAX_ITEMS, REST_CHOICES, type Coach
 import { allExercises, amountLabel, byId, EQUIPMENT, equipmentLabel, isCustom, MUSCLES, muscleLabel, type Exercise, type Muscle } from '@/data/exercises';
 import { FOCUS, generate, type Focus } from '@/data/generator';
 import { useStore } from '@/data/store';
+import { NumField } from '@/ui/NumField';
 import { C, S } from '@/theme';
 import { Btn, Card, CardTitle, Eyebrow, Meta, Name, Pill, Row, Screen } from '@/ui/kit';
 
@@ -41,6 +42,7 @@ export function WorkoutBuilder({ mine = false, to, copy, editId, draftId }: { mi
   const cloud = useCloud();
   const { state, saveMyWorkout, deleteMyWorkout } = useStore();
   const editing = editId ? state.myWorkouts?.find((w) => w.id === editId) : undefined;
+  const units = state.profile.units;
   const start = useMemo(() => {
     if (editing) return { name: editing.name, note: editing.note ?? '', items: editing.items };
     try {
@@ -213,6 +215,18 @@ export function WorkoutBuilder({ mine = false, to, copy, editId, draftId }: { mi
                 onChange={(reps) => patch(i, { reps })}
               />
             </Row>
+            {(ex?.kind ?? it.kind ?? 'reps') === 'reps' ? (
+              <Row style={{ gap: 10 }}>
+                <Text style={[s.stepLabel, { flex: 1 }]}>Weight per set ({units}), optional</Text>
+                <NumField
+                  value={it.weight ?? 0}
+                  format={(n) => (n > 0 ? String(n) : '')}
+                  onChange={(n) => patch(i, { weight: n > 0 ? Math.min(2000, n) : undefined })}
+                  accessibilityLabel={`${ex?.name ?? it.name ?? 'Exercise'} weight`}
+                  style={{ flex: 0, width: 96, textAlign: 'center' }}
+                />
+              </Row>
+            ) : null}
             {(ex?.kind ?? it.kind) === 'cardio' ? null : (
               <View style={{ gap: 6 }}>
                 <Eyebrow>Rest between sets</Eyebrow>
@@ -307,7 +321,23 @@ function IconBtn({ name, label, onPress, disabled }: { name: keyof typeof Ionico
   );
 }
 
-function Stepper({ label, value, min, max, step = 1, onChange }: { label: string; value: number; min: number; max: number; step?: number; onChange: (n: number) => void }) {
+function Stepper({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  format = String,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  format?: (n: number) => string;
+  onChange: (n: number) => void;
+}) {
   return (
     <View style={s.stepper}>
       <Text style={s.stepLabel}>{label}</Text>
@@ -315,7 +345,7 @@ function Stepper({ label, value, min, max, step = 1, onChange }: { label: string
         <Pressable onPress={() => onChange(Math.max(min, value - step))} style={s.stepBtn} accessibilityLabel={`Fewer ${label.toLowerCase()}`}>
           <Ionicons name="remove" size={16} color={C.ink} />
         </Pressable>
-        <Text style={s.stepVal}>{value}</Text>
+        <Text style={s.stepVal}>{format(value)}</Text>
         <Pressable onPress={() => onChange(Math.min(max, value + step))} style={s.stepBtn} accessibilityLabel={`More ${label.toLowerCase()}`}>
           <Ionicons name="add" size={16} color={C.ink} />
         </Pressable>

@@ -17,7 +17,7 @@ import { EXERCISES } from '../src/data/exercises';
 import { DIETS, MEALS, dayTarget, planDay, Diet } from '../src/data/mealplan';
 import { attentionScore, flags, planReminders, snapshot, snapshotToState, suggestNote, summarize } from '../src/data/sharing';
 import { emptyHealth, fmtSleep, mergeHealth, prettyKind, sharedHealth, sleepByDay, weekAverages } from '../src/data/health';
-import { activeDays } from '../src/data/stats';
+import { activeDays, lastSession, withLastWeights } from '../src/data/stats';
 import { addGlasses, applyTargets, shouldAskForReview, unseenTargets, waterToday } from '../src/data/extras';
 import { assistantContext, assistantTitle, recentTurns } from '../src/data/assistant';
 import { badges, bestStreak, newBadges } from '../src/data/badges';
@@ -540,6 +540,24 @@ eq('custom: someone else\'s custom exercise shows by the name it was sent with',
 eq('custom: without a name it is dropped', cleanItems([{ exerciseId: 'custom-xyz', sets: 3, reps: 12 }]).length, 0);
 eq('custom: suggested weight fills the sets', toExercises([{ exerciseId: 'bench-press', sets: 2, reps: 8, weight: 135 }])[0].sets.map((x) => x.weight), [135, 135]);
 eq('custom: the coach sees the name in the snapshot', snapshot({ ...initialState, workouts: [{ id: 'q', name: 'Abs', startedAt: now - 100000, finishedAt: now - 60000, exercises: [{ exerciseId: 'custom-xyz', name: 'Side ab crunch', sets: [{ reps: 15, weight: 0, done: true }] }] }] }, now, false).workouts[0].exercises[0].name, 'Side ab crunch');
+
+// --- last time's weights ---
+{
+  const past: AppState = {
+    ...initialState,
+    workouts: [
+      { id: 'a', name: 'Push', startedAt: now - 9 * DAY, finishedAt: now - 9 * DAY + 3600e3, exercises: [{ exerciseId: 'bench-press', sets: [{ reps: 8, weight: 95, done: true }] }] },
+      { id: 'b', name: 'Push', startedAt: now - 2 * DAY, finishedAt: now - 2 * DAY + 3600e3, exercises: [{ exerciseId: 'bench-press', sets: [{ reps: 8, weight: 100, done: true }, { reps: 6, weight: 105, done: true }, { reps: 6, weight: 999, done: false }] }] },
+    ],
+  };
+  eq('last: the newest session, done sets only', lastSession(past, 'bench-press', now)?.sets, [{ reps: 8, weight: 100 }, { reps: 6, weight: 105 }]);
+  eq('last: only sessions before the given time', lastSession(past, 'bench-press', now - 3 * DAY)?.sets, [{ reps: 8, weight: 95 }]);
+  eq('last: none for a new exercise', lastSession(past, 'squat', now), null);
+  const today = withLastWeights(past, [{ exerciseId: 'bench-press', sets: [0, 0, 0].map(() => ({ reps: 8, weight: 0, done: false })) }, { exerciseId: 'squat', sets: [{ reps: 5, weight: 0, done: false }] }], now);
+  eq('last: empty weights fill set by set (extra sets copy the last)', today[0].sets.map((x) => x.weight), [100, 105, 105]);
+  eq('last: new exercises stay empty', today[1].sets[0].weight, 0);
+  eq('last: a weight already set (from the coach) is kept', withLastWeights(past, [{ exerciseId: 'bench-press', sets: [{ reps: 8, weight: 110, done: false }] }], now)[0].sets[0].weight, 110);
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

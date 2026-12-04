@@ -6,6 +6,7 @@ import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-nativ
 
 import { useCloud } from '@/cloud/CloudProvider';
 import { itemsFromWorkout } from '@/data/coachWorkouts';
+import { NumField } from '@/ui/NumField';
 import { shouldAskForReview } from '@/data/extras';
 import { askForReview } from '@/review';
 
@@ -321,48 +322,6 @@ export default function ActiveWorkoutScreen() {
         <Text style={s.discardText}>Discard workout</Text>
       </Pressable>
     </Screen>
-  );
-}
-
-/** Numeric cell that tolerates an empty string while the user is retyping. */
-function NumField({
-  value,
-  onChange,
-  accessibilityLabel,
-  format = String,
-}: {
-  value: number;
-  onChange: (n: number) => void;
-  accessibilityLabel: string;
-  format?: (n: number) => string;
-}) {
-  const [text, setText] = useState(format(value));
-
-  // only resync when the value changed from outside (e.g. a unit switch), so
-  // reformatting never rewrites what the user is in the middle of typing
-  useEffect(() => {
-    setText((t) => (parseFloat(t) === value ? t : format(value)));
-  }, [value, format]);
-
-  return (
-    <TextInput
-      value={text}
-      onChangeText={(next) => {
-        const cleaned = next.replace(/[^0-9.]/g, '');
-        setText(cleaned);
-        const n = parseFloat(cleaned);
-        if (!Number.isNaN(n)) onChange(n);
-      }}
-      onBlur={() => {
-        if (text === '' || Number.isNaN(parseFloat(text))) {
-          setText(format(value));
-        }
-      }}
-      keyboardType="decimal-pad"
-      selectTextOnFocus
-      accessibilityLabel={accessibilityLabel}
-      style={s.input}
-    />
   );
 }
 
