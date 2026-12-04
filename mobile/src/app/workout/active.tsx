@@ -10,7 +10,7 @@ import { shouldAskForReview } from '@/data/extras';
 import { askForReview } from '@/review';
 
 import { amountLabel, byId, exerciseName, kindOf } from '@/data/exercises';
-import { finished, previousBest } from '@/data/stats';
+import { finished, fmtDate, lastSession, previousBest } from '@/data/stats';
 import { useActiveWorkout, useStore } from '@/data/store';
 import { fmtWeight } from '@/data/units';
 import { cancelRestEnd, scheduleRestEnd } from '@/notify';
@@ -208,6 +208,7 @@ export default function ActiveWorkoutScreen() {
           const meta = byId(ex.exerciseId);
           const kind = meta?.kind ?? ex.kind ?? 'reps';
           const best = previousBest(state, ex.exerciseId, workout.startedAt);
+          const last = lastSession(state, ex.exerciseId, workout.startedAt);
           const heaviest = Math.max(0, ...ex.sets.filter((x) => x.done).map((x) => x.weight));
           const isPR = best !== null && heaviest > best.weight;
 
@@ -221,8 +222,10 @@ export default function ActiveWorkoutScreen() {
                       ? 'Seconds per set · Log starts the hold timer'
                       : kind === 'cardio'
                         ? `Minutes${state.profile.units === 'lb' ? ', miles' : ', km'} optional`
+                        : last
+                      ? `Last time (${fmtDate(last.at)}): ${last.sets.map((x) => (x.weight > 0 ? `${x.reps}×${fmtWeight(x.weight)}` : `${x.reps}`)).join(', ')}${last.sets.some((x) => x.weight > 0) ? ` ${state.profile.units}` : ''}${best && best.weight > Math.max(...last.sets.map((x) => x.weight)) ? ` · best ${best.reps}×${fmtWeight(best.weight)}` : ''}`
                         : best
-                      ? `Last time: ${best.reps} × ${fmtWeight(best.weight)} ${state.profile.units}`
+                      ? `Best: ${best.reps} × ${fmtWeight(best.weight)} ${state.profile.units}`
                       : meta
                         ? `${meta.compound ? 'Compound' : 'Isolation'} · first time`
                         : ''}
@@ -230,6 +233,13 @@ export default function ActiveWorkoutScreen() {
                   {ex.note ? <Text style={s.coachNote}>Coach: {ex.note}</Text> : null}
                 </View>
                 {isPR ? <Tag label="New PR" /> : null}
+                <Pressable
+                  onPress={() => router.push({ pathname: '/workout/library', params: { swap: String(ei) } })}
+                  hitSlop={10}
+                  style={{ marginLeft: 8 }}
+                  accessibilityLabel={`Swap ${exerciseName(ex.exerciseId, ex.name)} for another version`}>
+                  <Ionicons name="swap-horizontal" size={19} color={C.muted} />
+                </Pressable>
                 <Pressable
                   onPress={() => router.push({ pathname: '/exercise/[id]', params: { id: ex.exerciseId } })}
                   hitSlop={10}

@@ -1,3 +1,4 @@
+import { withLastWeights } from './stats';
 import { exerciseName, isCustom, kindOf, setCustomExercises, type Exercise } from './exercises';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -30,10 +31,15 @@ type Store = {
   ready: boolean;
   /** `sessionKey` ties the workout to a Transformation session. */
   startWorkout: (name: string, exercises: LoggedExercise[], sessionKey?: string, coachWorkoutId?: string) => string;
+  /** Changes a set of a past workout (fixing a weight or reps after the fact). */
+  editPastSet: (workoutId: string, exerciseIndex: number, setIndex: number, patch: Partial<SetEntry>) => void;
+  deleteWorkout: (workoutId: string) => void;
   finishWorkout: () => void;
   discardWorkout: () => void;
   addExercise: (exerciseId: string) => void;
   removeExercise: (index: number) => void;
+  /** Replaces an exercise in the open workout (say dumbbell → cable), keeping its sets when they're logged the same way. */
+  swapExercise: (index: number, exerciseId: string) => void;
   addSet: (exerciseIndex: number) => void;
   updateSet: (exerciseIndex: number, setIndex: number, patch: Partial<SetEntry>) => void;
   toggleSetDone: (exerciseIndex: number, setIndex: number) => void;
@@ -128,7 +134,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setState((s) => ({
         ...s,
         activeWorkoutId: id,
-        workouts: [{ id, name, startedAt: Date.now(), exercises, ...(sessionKey ? { sessionKey } : {}), ...(coachWorkoutId ? { coachWorkoutId } : {}) }, ...s.workouts],
+        // weights start where they were last time, so progress is one tap away
+        workouts: [{ id, name, startedAt: Date.now(), exercises: withLastWeights(s, exercises, Date.now()), ...(sessionKey ? { sessionKey } : {}), ...(coachWorkoutId ? { coachWorkoutId } : {}) }, ...s.workouts],
       }));
       return id;
     },
@@ -167,6 +174,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           },
         ],
       }));
+    },
+
+    swapExercise(index, exerciseId) {
+      patchActive((w) => ({
+        ...w,
+        exercises: w.exercises.map((e, i) => {
+          if (i !== index) return e;
+          const sameKind = kindOf(e.exerciseId, e.kind) === kindOf(exerciseId);
+          const fresh = { reps: 10, hold: 30, cardio: 20 }[kindOf(exerciseId)];
+          return {
+            exerciseId,
+            // same kind: keep the plan (sets and reps), but weights differ between versions
+            sets: e.sets.map((x) => (sameKind ? { ...x, weight: x.done ? x.weight : 0 } : { reps: fresh, weight: 0, done: false })),
+            ...(e.restSec !== undefined ? { restSec: e.restSec } : {}),
+            ...(e.note ? { note: e.note } : {}),
+            ...(isCustom(exerciseId) ? { name: exerciseName(exerciseId), kind: kindOf(exerciseId) } : {}),
+          };
+        }),
+      }));
+    },
+
+    editPastSet(workoutId, exerciseIndex, setIndex, patch) {
+      setState((s) => ({
+        ...s,
+        workouts: s.workouts.map((w) =>
+          w.id !== workoutId
+            ? w
+            : { ...w, exercises: w.exercises.map((e, i) => (i !== exerciseIndex ? e : { ...e, sets: e.sets.map((x, j) => (j === setIndex ? { ...x, ...patch } : x)) })) },
+        ),
+      }));
+    },
+
+    deleteWorkout(workoutId) {
+      setState((s) => ({ ...s, workouts: s.workouts.filter((w) => w.id !== workoutId), activeWorkoutId: s.activeWorkoutId === workoutId ? null : s.activeWorkoutId }));
     },
 
     removeExercise(index) {

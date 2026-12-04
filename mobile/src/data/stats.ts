@@ -133,3 +133,25 @@ export const fmtVolume = (n: number) =>
 
 export const fmtDate = (t: number) =>
   new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+/**
+ * The sets done for an exercise the last time it was trained (before
+ * `before`), for "Last time" hints and filling in today's weights.
+ */
+export function lastSession(s: AppState, exerciseId: string, before: number): { at: number; sets: { reps: number; weight: number }[] } | null {
+  for (const w of finished(s)) {
+    if (w.finishedAt! >= before) continue;
+    const ex = w.exercises.find((e) => e.exerciseId === exerciseId && e.sets.some((x) => x.done));
+    if (ex) return { at: w.finishedAt!, sets: ex.sets.filter((x) => x.done).map((x) => ({ reps: x.reps, weight: x.weight })) };
+  }
+  return null;
+}
+
+/** Today's sets with weights filled in from last time where none was given (weights only; reps stay as planned). */
+export function withLastWeights(s: AppState, exercises: Workout['exercises'], now: number): Workout['exercises'] {
+  return exercises.map((e) => {
+    const last = lastSession(s, e.exerciseId, now);
+    if (!last) return e;
+    return { ...e, sets: e.sets.map((x, i) => (x.weight > 0 ? x : { ...x, weight: (last.sets[i] ?? last.sets[last.sets.length - 1]).weight })) };
+  });
+}

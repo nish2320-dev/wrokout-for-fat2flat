@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { allExercises, MUSCLES, Muscle, equipmentLabel, isCustom } from '@/data/exercises';
+import { allExercises, byId, exerciseName, MUSCLES, Muscle, equipmentLabel, isCustom } from '@/data/exercises';
 import { useCloud } from '@/cloud/CloudProvider';
 import { useActiveWorkout, useStore } from '@/data/store';
 import { C } from '@/theme';
@@ -11,14 +11,17 @@ import { Btn, Card, Empty, Eyebrow, Meta, Name, Pill, Row, Screen, Tag } from '@
 
 export default function LibraryScreen() {
   const router = useRouter();
-  const { pick } = useLocalSearchParams<{ pick?: string }>();
-  const { state, addExercise } = useStore();
+  const { pick, swap } = useLocalSearchParams<{ pick?: string; swap?: string }>();
+  const { state, addExercise, swapExercise } = useStore();
   const cloud = useCloud();
   const active = useActiveWorkout();
   const picking = pick === '1' && active !== null;
+  // swapping exercise number `swap` in the open workout: start on its muscle group
+  const swapIndex = swap !== undefined && active ? Number(swap) : null;
+  const swapping = swapIndex !== null ? active!.exercises[swapIndex] : undefined;
 
   const [query, setQuery] = useState('');
-  const [muscle, setMuscle] = useState<Muscle | 'all'>('all');
+  const [muscle, setMuscle] = useState<Muscle | 'all'>(swapping ? (byId(swapping.exerciseId)?.muscle ?? 'all') : 'all');
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -36,6 +39,11 @@ export default function LibraryScreen() {
   }, [query, muscle, state.customExercises]);
 
   const onSelect = (id: string) => {
+    if (swapping && swapIndex !== null) {
+      swapExercise(swapIndex, id);
+      router.back();
+      return;
+    }
     if (picking) {
       addExercise(id);
       router.back();
@@ -46,6 +54,12 @@ export default function LibraryScreen() {
 
   return (
     <Screen>
+      {swapping ? (
+        <View style={s.banner}>
+          <Ionicons name="swap-horizontal" size={16} color={C.red} />
+          <Text style={s.bannerText}>Swap {exerciseName(swapping.exerciseId, swapping.name)} for another version</Text>
+        </View>
+      ) : null}
       {picking ? (
         <View style={s.banner}>
           <Ionicons name="add-circle" size={16} color={C.red} />
@@ -121,7 +135,9 @@ export default function LibraryScreen() {
                       {isCustom(e.id) ? ' · Yours' : ''}
                     </Meta>
                   </View>
-                  {picking ? (
+                  {swapping ? (
+                    <Ionicons name="swap-horizontal" size={20} color={C.red} />
+                  ) : picking ? (
                     <Ionicons name="add-circle-outline" size={22} color={C.red} />
                   ) : (
                     <>
