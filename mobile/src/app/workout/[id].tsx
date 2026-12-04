@@ -3,7 +3,7 @@ import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useEffect } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { itemsFromWorkout, toExercises } from '@/data/coachWorkouts';
+import { itemsFromWorkout } from '@/data/coachWorkouts';
 import { exerciseName, kindOf } from '@/data/exercises';
 import { durationMin, fmtDate, fmtVolume, setCount, volume } from '@/data/stats';
 import { useActiveWorkout, useStore } from '@/data/store';
@@ -38,7 +38,11 @@ export default function PastWorkout() {
 
   const again = () => {
     const go = () => {
-      startWorkout(w.name, toExercises(itemsFromWorkout(w)));
+      // the same exercises and the sets as they were last time (weights per set), ready to tick off
+      const exercises = w.exercises
+        .map((e) => ({ ...e, sets: e.sets.filter((x) => x.done).map((x) => ({ ...x, done: false })) }))
+        .filter((e) => e.sets.length > 0);
+      startWorkout(w.name, exercises);
       router.replace('/workout/active');
     };
     if (active) {

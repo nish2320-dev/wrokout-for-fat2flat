@@ -23,7 +23,7 @@ export function WorkoutRow({ w, units }: { w: Workout; units: string }) {
       <View style={{ flex: 1 }}>
         <Name>{w.name}</Name>
         <Meta>
-          {fmtDate(w.finishedAt!)} · {setCount(w)} sets{vol > 0 ? ` · ${fmtVolume(vol)} ${units}` : ''}
+          {fmtDate(w.finishedAt!)} · {setCount(w)} set{setCount(w) === 1 ? "" : "s"}{vol > 0 ? ` · ${fmtVolume(vol)} ${units}` : ''}
         </Meta>
       </View>
       <Tag tone="grey" label={`${durationMin(w)} min`} />

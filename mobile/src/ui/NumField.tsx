@@ -50,6 +50,8 @@ export function NumField({
 const s = StyleSheet.create({
   input: {
     flex: 1,
+    // lets the box shrink to share the row (a text input otherwise keeps its natural width)
+    minWidth: 0,
     height: 38,
     borderRadius: 10,
     backgroundColor: C.wash,
