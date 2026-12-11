@@ -17,6 +17,7 @@ import { EXERCISES } from '../src/data/exercises';
 import { DIETS, MEALS, dayTarget, planDay, Diet } from '../src/data/mealplan';
 import { attentionScore, flags, planReminders, snapshot, snapshotToState, suggestNote, summarize } from '../src/data/sharing';
 import { emptyHealth, fmtSleep, mergeHealth, prettyKind, sharedHealth, sleepByDay, weekAverages } from '../src/data/health';
+import { coachAccessLabel, coachUnlocked } from '../src/data/coachAccess';
 import { activeDays, lastSession, withLastWeights } from '../src/data/stats';
 import { addGlasses, applyTargets, shouldAskForReview, unseenTargets, waterToday } from '../src/data/extras';
 import { assistantContext, assistantTitle, recentTurns } from '../src/data/assistant';
@@ -557,6 +558,16 @@ eq('custom: the coach sees the name in the snapshot', snapshot({ ...initialState
   eq('last: empty weights fill set by set (extra sets copy the last)', today[0].sets.map((x) => x.weight), [100, 105, 105]);
   eq('last: new exercises stay empty', today[1].sets[0].weight, 0);
   eq('last: a weight already set (from the coach) is kept', withLastWeights(past, [{ exerciseId: 'bench-press', sets: [{ reps: 8, weight: 110, done: false }] }], now)[0].sets[0].weight, 110);
+}
+
+// --- coach access ---
+{
+  const inDays = (d: number) => new Date(now + d * DAY).toISOString();
+  eq('access: trial with days left', [coachUnlocked({ access: 'trial', trialEndsAt: inDays(12.5) }, now), coachAccessLabel({ access: 'trial', trialEndsAt: inDays(12.5) }, now).text], [true, 'Trial · 13 days left']);
+  eq('access: last days turn amber', coachAccessLabel({ access: 'trial', trialEndsAt: inDays(1) }, now), { text: 'Trial · 1 day left', tone: 'amber', daysLeft: 1 });
+  eq('access: ended trial locks', [coachUnlocked({ access: 'trial', trialEndsAt: inDays(-1) }, now), coachAccessLabel({ access: 'trial', trialEndsAt: inDays(-1) }, now).text], [false, 'Trial ended']);
+  eq('access: active has no end', [coachUnlocked({ access: 'active', trialEndsAt: inDays(-100) }, now), coachAccessLabel({ access: 'active', trialEndsAt: null }, now).daysLeft], [true, null]);
+  eq('access: paused locks even mid-trial', coachUnlocked({ access: 'paused', trialEndsAt: inDays(10) }, now), false);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

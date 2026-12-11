@@ -669,8 +669,15 @@ type Row = {
   agent_nudge_on: string | null;
   summary: Summary | null;
   updated_at: string;
-  coaches: { name: string; agent_on: boolean } | null;
+  coaches: { name: string; agent_on: boolean; status?: string; trial_ends_at?: string } | null;
 };
+
+/** A coach on a running trial or switched on by the app owner (same rule as coach_active() in the database). */
+export function coachActive(co: { status?: string | null; trial_ends_at?: string | null } | null | undefined, now: number) {
+  if (!co) return false;
+  if (co.status === 'active') return true;
+  return co.status === 'trial' && !!co.trial_ends_at && new Date(co.trial_ends_at).getTime() > now;
+}
 
 if (typeof Deno !== 'undefined' && Deno.serve) Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
@@ -687,7 +694,7 @@ if (typeof Deno !== 'undefined' && Deno.serve) Deno.serve(async (req) => {
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
   let q = admin
     .from('clients')
-    .select('user_id, coach_id, name, push_token, snapshot, summary, coach_targets, tz, agent_daily_on, agent_weekly_on, agent_nudge_on, updated_at, coaches!inner(name, agent_on)')
+    .select('user_id, coach_id, name, push_token, snapshot, summary, coach_targets, tz, agent_daily_on, agent_weekly_on, agent_nudge_on, updated_at, coaches!inner(name, agent_on, status, trial_ends_at)')
     .eq('ai_checkins', true)
     .eq('agent_paused', false)
     .eq('coaches.agent_on', true)
@@ -701,6 +708,8 @@ if (typeof Deno !== 'undefined' && Deno.serve) Deno.serve(async (req) => {
 
   const now = Date.now();
   const todo = (data as unknown as Row[])
+    // a coach whose trial ended (or who is paused) gets no AI work done for their clients
+    .filter((c) => coachActive(c.coaches, now))
     .map((c) => ({ c, kind: opts.force === 'summary' ? null : (opts.force ?? due(c, now)) }))
     .filter((x): x is { c: Row; kind: Kind } => x.kind !== null)
     .slice(0, MAX_CLIENTS_PER_RUN);
@@ -801,8 +810,9 @@ if (typeof Deno !== 'undefined' && Deno.serve) Deno.serve(async (req) => {
 
   // evening summary for each coach who wants one (8–10 pm their time; no AI involved)
   if (!opts.clientId) {
-    const { data: coachRows } = await admin.from('coaches').select('user_id, push_token, notify, tz, summary_on').not('push_token', 'is', null);
-    for (const co of (coachRows ?? []) as { user_id: string; push_token: string | null; notify: Record<string, unknown> | null; tz: string | null; summary_on: string | null }[]) {
+    const { data: coachRows } = await admin.from('coaches').select('user_id, push_token, notify, tz, summary_on, status, trial_ends_at').not('push_token', 'is', null);
+    for (const co of (coachRows ?? []) as { user_id: string; push_token: string | null; notify: Record<string, unknown> | null; tz: string | null; summary_on: string | null; status: string; trial_ends_at: string }[]) {
+      if (!coachActive(co, now)) continue;
       if (!summaryDue(co, now) && opts.force !== 'summary') continue;
       const { data: theirs } = await admin.from('clients').select('name, snapshot, summary, tz').eq('coach_id', co.user_id);
       const text = coachSummaryText((theirs ?? []) as { name: string; snapshot: Snapshot; summary: Summary | null; tz: string | null }[], now);

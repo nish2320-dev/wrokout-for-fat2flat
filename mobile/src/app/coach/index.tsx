@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, Switch, Text, T
 
 import { hasSummary, listClients, unreadReplies, type ClientRow } from '@/cloud/coachApi';
 import { useCloud } from '@/cloud/CloudProvider';
+import { coachAccessLabel, coachUnlocked } from '@/data/coachAccess';
 import { errorText } from '@/cloud/supabase';
 import { attentionScore, flags, timeAgo as ago } from '@/data/sharing';
 import { useStore } from '@/data/store';
@@ -107,8 +108,35 @@ export default function CoachHome() {
   });
   const needing = sorted.filter((c) => !hasSummary(c.summary) || flags(c.summary, now)[0].tone !== 'green').length;
 
+  const access = coachAccessLabel(cloud.coach, now);
+  if (!coachUnlocked(cloud.coach, now)) {
+    return (
+      <Screen>
+        <Card style={{ gap: 8 }}>
+          <View style={s.lockIcon}>
+            <Ionicons name="lock-closed" size={26} color={C.red} />
+          </View>
+          <CardTitle>{cloud.coach.access === 'paused' ? 'Your coaching access is paused' : 'Your free coaching trial has ended'}</CardTitle>
+          <Meta>
+            Your clients and their data are safe, and they can keep using the app on their own. Contact Fat2Flat to switch your coaching back on.
+          </Meta>
+          <Btn label="Check again" icon="refresh" ghost onPress={() => cloud.refresh()} style={{ marginTop: 6 }} />
+        </Card>
+      </Screen>
+    );
+  }
+
   return (
     <Screen>
+      {access.daysLeft !== null ? (
+        <Card style={{ gap: 2 }}>
+          <Row style={{ justifyContent: 'flex-start', gap: 8 }}>
+            <Ionicons name="time-outline" size={18} color={access.tone === 'amber' ? C.red : C.muted} />
+            <CardTitle>Free coaching trial: {access.daysLeft} day{access.daysLeft === 1 ? '' : 's'} left</CardTitle>
+          </Row>
+          <Meta>To keep coaching after your trial, contact Fat2Flat.</Meta>
+        </Card>
+      ) : null}
       <Card style={s.codeCard}>
         <Label style={{ color: 'rgba(255,255,255,0.65)' }}>YOUR COACH CODE</Label>
         <Text style={s.code} selectable>
@@ -212,6 +240,7 @@ export default function CoachHome() {
 }
 
 const s = StyleSheet.create({
+  lockIcon: { width: 56, height: 56, borderRadius: 16, backgroundColor: C.redWash, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
   input: {
     height: 44,
     borderRadius: 12,

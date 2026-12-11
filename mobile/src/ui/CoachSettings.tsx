@@ -102,6 +102,13 @@ export function CoachSettings() {
           <Text style={s.linkText}>{cloud.coach ? 'My clients' : 'I’m a coach'}</Text>
           <Ionicons name="chevron-forward" size={15} color={C.faint} />
         </Pressable>
+        {cloud.isAdmin ? (
+          <Pressable onPress={() => router.push('/admin')} style={s.link} accessibilityRole="button">
+            <Ionicons name="shield-checkmark-outline" size={16} color={C.ink2} />
+            <Text style={s.linkText}>All coaches (owner)</Text>
+            <Ionicons name="chevron-forward" size={15} color={C.faint} />
+          </Pressable>
+        ) : null}
       </Card>
 
       {cloud.userId ? (

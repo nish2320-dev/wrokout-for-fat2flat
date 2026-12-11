@@ -26,7 +26,16 @@ import { cloudEnabled, PHOTO_BUCKET, supabase, VIDEO_BUCKET } from './supabase';
 
 export type Membership = { coachId: string; coachName: string; name: string; sharePhotos: boolean; aiCheckins: boolean };
 export type CoachNotify = { workouts: boolean; checkins: boolean; weighins: boolean; summary: boolean };
-export type CoachInfo = { name: string; code: string; agentOn: boolean; notify: CoachNotify };
+export type CoachInfo = {
+  name: string;
+  code: string;
+  agentOn: boolean;
+  notify: CoachNotify;
+  /** 'trial' (free, until trialEndsAt), 'active' (switched on by the app owner) or 'paused'. */
+  access: 'trial' | 'active' | 'paused';
+  trialEndsAt: string | null;
+};
+
 const NOTIFY_DEFAULTS: CoachNotify = { workouts: true, checkins: true, weighins: true, summary: true };
 /** A chat message between the client and their coach. */
 export type Note = { id: string; body: string; created_at: string; read_at: string | null; from_client: boolean; from_agent?: boolean };
@@ -44,6 +53,8 @@ type Cloud = {
   userId: string | null;
   membership: Membership | null;
   coach: CoachInfo | null;
+  /** The app owner: sees every coach and switches their access on or off. */
+  isAdmin: boolean;
   /** The conversation with the coach, newest first. */
   notes: Note[];
   /** Workouts the coach sent, newest first. */
@@ -158,6 +169,7 @@ export function CloudProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null);
   const [membership, setMembership] = useState<Membership | null>(null);
   const [coach, setCoach] = useState<CoachInfo | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [notes, setNotes] = useState<Note[]>([]);
   const [coachWorkouts, setCoachWorkouts] = useState<CoachWorkout[]>([]);
   const [coachMealPlan, setCoachMealPlan] = useState<CoachMealPlan | null>(null);
@@ -182,6 +194,7 @@ export function CloudProvider({ children }: { children: ReactNode }) {
     if (!supabase || !userId) {
       setMembership(null);
       setCoach(null);
+      setIsAdmin(false);
       setNotes([]);
       setCoachWorkouts([]);
       setCoachMealPlan(null);
@@ -190,7 +203,8 @@ export function CloudProvider({ children }: { children: ReactNode }) {
     }
     const [mine, coachRow, inbox, sent, plan, vids] = await Promise.all([
       supabase.from('clients').select('coach_id, name, share_photos, coach_targets, ai_checkins').eq('user_id', userId).maybeSingle(),
-      supabase.from('coaches').select('name, code, agent_on, notify').eq('user_id', userId).maybeSingle(),
+      // '*' so an older database (before coach access) still loads
+      supabase.from('coaches').select('*').eq('user_id', userId).maybeSingle(),
       supabase.from('messages').select('id, body, created_at, read_at, from_client, from_agent').eq('client_id', userId).order('created_at', { ascending: false }).limit(60),
       supabase.from('coach_workouts').select('id, name, note, items, created_at, done_at').eq('client_id', userId).order('created_at', { ascending: false }).limit(30),
       supabase.from('coach_meal_plans').select('id, name, note, meals, created_at').eq('client_id', userId).order('created_at', { ascending: false }).limit(1),
@@ -210,9 +224,18 @@ export function CloudProvider({ children }: { children: ReactNode }) {
     if (!coachRow.error)
       setCoach(
         coachRow.data
-          ? { name: coachRow.data.name, code: coachRow.data.code, agentOn: coachRow.data.agent_on !== false, notify: { ...NOTIFY_DEFAULTS, ...(coachRow.data.notify ?? {}) } }
+          ? {
+              name: coachRow.data.name,
+              code: coachRow.data.code,
+              agentOn: coachRow.data.agent_on !== false,
+              notify: { ...NOTIFY_DEFAULTS, ...(coachRow.data.notify ?? {}) },
+              access: (coachRow.data.status as CoachInfo['access'] | undefined) ?? 'active',
+              trialEndsAt: (coachRow.data.trial_ends_at as string | undefined) ?? null,
+            }
           : null,
       );
+    // only the owner gets true; anyone else (or an older database) gets false
+    supabase.rpc('is_app_admin').then(({ data: admin }) => setIsAdmin(admin === true), () => setIsAdmin(false));
     if (!inbox.error) setNotes((inbox.data ?? []) as Note[]);
     if (!sent.error) setCoachWorkouts((sent.data ?? []) as CoachWorkout[]);
     if (!plan.error) setCoachMealPlan(((plan.data ?? [])[0] as CoachMealPlan | undefined) ?? null);
@@ -322,6 +345,7 @@ export function CloudProvider({ children }: { children: ReactNode }) {
       userId,
       membership,
       coach,
+      isAdmin,
       notes,
       coachWorkouts,
       coachMealPlan,
@@ -561,7 +585,7 @@ export function CloudProvider({ children }: { children: ReactNode }) {
         await sb.from('messages').update({ read_at: at }).eq('id', id);
       },
     };
-  }, [ready, userId, membership, coach, notes, coachWorkouts, coachMealPlan, videos, lastSyncedAt, refresh]);
+  }, [ready, userId, membership, coach, isAdmin, notes, coachWorkouts, coachMealPlan, videos, lastSyncedAt, refresh]);
 
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

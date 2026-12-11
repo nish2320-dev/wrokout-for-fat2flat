@@ -641,3 +641,162 @@ create policy "client watches their coach's videos" on storage.objects for selec
     bucket_id = 'exercise-videos'
     and (storage.foldername(objects.name))[1] = (select c.coach_id::text from public.clients c where c.user_id = auth.uid())
   );
+
+-- ── Coach access: free trial, then on/off by the app owner (2.2.4) ──────
+-- New coaches get a 30-day trial. After it ends (or when the owner pauses
+-- them) a coach can't see clients, send anything, or take new clients.
+-- Coaches who existed before this was added keep full access ('active').
+
+alter table public.coaches add column if not exists status text not null default 'active'
+  check (status in ('trial', 'active', 'paused'));
+alter table public.coaches alter column status set default 'trial';
+alter table public.coaches add column if not exists trial_ends_at timestamptz not null default (now() + interval '30 days');
+
+-- The app owner(s). Add yourself once in the SQL Editor (see the setup steps).
+create table if not exists public.app_admins (
+  user_id uuid primary key references auth.users on delete cascade
+);
+alter table public.app_admins enable row level security; -- no policies: only the functions below read it
+revoke all on public.app_admins from anon, authenticated;
+
+create or replace function public.coach_active(p_coach uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from coaches
+    where user_id = p_coach and (status = 'active' or (status = 'trial' and trial_ends_at > now()))
+  )
+$$;
+
+create or replace function public.is_app_admin()
+returns boolean
+language sql stable security definer set search_path = public
+as $$ select exists (select 1 from app_admins where user_id = auth.uid()) $$;
+
+-- A locked coach sees no clients (their clients still see them, and keep their own data).
+drop policy if exists "coach reads their clients" on public.clients;
+create policy "coach reads their clients" on public.clients for select to authenticated
+  using (coach_id = auth.uid() and public.coach_active(auth.uid()));
+
+drop policy if exists "coach messages own clients" on public.messages;
+create policy "coach messages own clients" on public.messages for insert to authenticated
+  with check (
+    coach_id = auth.uid()
+    and not from_client
+    and not from_agent -- only the server's AI agent posts those
+    and public.coach_active(auth.uid())
+    and exists (select 1 from public.clients c where c.user_id = client_id and c.coach_id = auth.uid())
+  );
+
+drop policy if exists "coach views shared photos" on storage.objects;
+create policy "coach views shared photos" on storage.objects for select to authenticated
+  using (
+    bucket_id = 'progress-photos'
+    and public.coach_active(auth.uid())
+    and exists (
+      select 1 from public.clients c
+      -- objects.name, not name: clients has its own name column
+      where c.user_id::text = (storage.foldername(objects.name))[1]
+        and c.coach_id = auth.uid()
+        and c.share_photos
+    )
+  );
+
+-- Sending workouts, meal plans and targets, and taking new clients, need an active coach.
+-- (These wrap the checks at the top of each function; see the triggers below.)
+create or replace function public.require_active_coach()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if not coach_active(new.coach_id) then
+    raise exception 'This coach account isn''t active. Contact Fat2Flat to continue coaching.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists coach_workouts_need_active on public.coach_workouts;
+create trigger coach_workouts_need_active before insert on public.coach_workouts
+  for each row execute function public.require_active_coach();
+drop trigger if exists coach_meal_plans_need_active on public.coach_meal_plans;
+create trigger coach_meal_plans_need_active before insert on public.coach_meal_plans
+  for each row execute function public.require_active_coach();
+
+-- New clients can't join a locked coach; clients already with them can update their own row.
+create or replace function public.require_active_coach_on_join()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if (tg_op = 'INSERT' or new.coach_id is distinct from old.coach_id) and not coach_active(new.coach_id) then
+    raise exception 'This coach isn''t taking new clients right now.';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists clients_join_active_coach on public.clients;
+create trigger clients_join_active_coach before insert or update of coach_id on public.clients
+  for each row execute function public.require_active_coach_on_join();
+
+-- Coach targets for a client also need an active coach.
+create or replace function public.require_active_coach_targets()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if new.coach_targets is distinct from old.coach_targets and new.coach_targets is not null and not coach_active(new.coach_id) then
+    raise exception 'This coach account isn''t active. Contact Fat2Flat to continue coaching.';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists clients_targets_active_coach on public.clients;
+create trigger clients_targets_active_coach before update of coach_targets on public.clients
+  for each row execute function public.require_active_coach_targets();
+
+-- The owner's view: every coach, their access, and their clients (names and when last active).
+create or replace function public.admin_coaches()
+returns table (
+  user_id uuid, name text, code text, status text, trial_ends_at timestamptz, created_at timestamptz,
+  client_count integer, active_7d integer, clients jsonb
+)
+language plpgsql stable security definer set search_path = public
+as $$
+begin
+  if not is_app_admin() then raise exception 'Not allowed.'; end if;
+  return query
+    select co.user_id, co.name, co.code, co.status, co.trial_ends_at, co.created_at,
+           count(cl.user_id)::integer,
+           count(cl.user_id) filter (where cl.updated_at > now() - interval '7 days')::integer,
+           coalesce(jsonb_agg(jsonb_build_object('name', cl.name, 'joined_at', cl.joined_at, 'updated_at', cl.updated_at)
+                              order by cl.updated_at desc) filter (where cl.user_id is not null), '[]'::jsonb)
+    from coaches co
+    left join clients cl on cl.coach_id = co.user_id
+    group by co.user_id
+    order by co.created_at desc;
+end;
+$$;
+
+-- The owner turns a coach on ('active'), off ('paused'), or gives more trial days.
+create or replace function public.admin_set_coach(p_coach uuid, p_status text, p_trial_days integer default null)
+returns void
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if not is_app_admin() then raise exception 'Not allowed.'; end if;
+  if p_status not in ('trial', 'active', 'paused') then raise exception 'Unknown status.'; end if;
+  if p_trial_days is not null and (p_trial_days < 1 or p_trial_days > 365) then raise exception 'Trial days must be 1 to 365.'; end if;
+  update coaches
+     set status = p_status,
+         trial_ends_at = case when p_trial_days is null then trial_ends_at
+                              else greatest(trial_ends_at, now()) + make_interval(days => p_trial_days) end
+   where user_id = p_coach;
+  if not found then raise exception 'No such coach.'; end if;
+end;
+$$;
+
+revoke execute on function public.admin_coaches() from public, anon;
+revoke execute on function public.admin_set_coach(uuid, text, integer) from public, anon;
+grant execute on function public.admin_coaches(), public.admin_set_coach(uuid, text, integer), public.is_app_admin(), public.coach_active(uuid) to authenticated;

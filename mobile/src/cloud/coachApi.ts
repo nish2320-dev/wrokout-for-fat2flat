@@ -229,3 +229,30 @@ export async function sendNoteToMany(coachId: string, coachName: string, clients
   await Promise.all(clients.filter((c) => c.push_token).map((c) => sendPush(c.push_token!, coachName, text).catch(() => {})));
   return clients.length;
 }
+
+// ── The app owner's view of every coach (admin_coaches / admin_set_coach; the server checks it's the owner) ──
+
+export type AdminCoach = {
+  user_id: string;
+  name: string;
+  code: string;
+  status: 'trial' | 'active' | 'paused';
+  trial_ends_at: string;
+  created_at: string;
+  client_count: number;
+  /** Clients whose phone synced in the last 7 days. */
+  active_7d: number;
+  clients: { name: string; joined_at: string; updated_at: string }[];
+};
+
+export async function adminCoaches(): Promise<AdminCoach[]> {
+  const { data, error } = await sb().rpc('admin_coaches');
+  if (error) throw error;
+  return (data ?? []) as AdminCoach[];
+}
+
+/** 'active' switches a coach on with no end date; 'paused' switches them off; 'trial' with days adds trial days. */
+export async function adminSetCoach(coachId: string, status: AdminCoach['status'], trialDays?: number) {
+  const { error } = await sb().rpc('admin_set_coach', { p_coach: coachId, p_status: status, p_trial_days: trialDays ?? null });
+  if (error) throw error;
+}

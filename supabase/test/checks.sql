@@ -263,3 +263,54 @@ select pg_temp.eq((select count(*) from auth.users where id = :alice), 0, 'alice
 select pg_temp.eq((select count(*) from clients where user_id = :alice), 0, 'alice client row deleted');
 select pg_temp.eq((select count(*) from messages), 0, 'alice messages deleted');
 select pg_temp.eq((select count(*) from coach_workouts), 0, 'alice workouts deleted');
+
+-- coach access: trial, pause, the owner's admin view
+\set dave '''66666666-6666-6666-6666-666666666666'''
+reset role;
+insert into auth.users values (:dave);
+set role authenticated;
+select set_config('request.jwt.claim.sub', :dave, false);
+select join_coach((select v from pg_temp.vars where k = 'code'), 'Dave', false);
+select set_config('request.jwt.claim.sub', :coach, false);
+select pg_temp.eq((select count(*) from coaches where status = 'trial' and trial_ends_at > now() + interval '29 days'), 1, 'a new coach starts a 30-day trial');
+select pg_temp.eq((select count(*) from clients), 1, 'a coach on trial sees their clients');
+select pg_temp.must_fail('update coaches set status = ''active'', trial_ends_at = now() + interval ''9 years'' where user_id = auth.uid()', 'a coach switches themselves on');
+select pg_temp.must_fail('select * from admin_coaches()', 'a coach reads the admin view');
+select pg_temp.must_fail('select admin_set_coach(auth.uid(), ''active'')', 'a coach activates themselves');
+select pg_temp.must_fail('select * from app_admins', 'a coach reads the admin list');
+select pg_temp.eq((select count(*) from pg_temp.vars where is_app_admin()), 0, 'a coach is not the owner');
+
+reset role;
+insert into app_admins values (:coach2);
+set role authenticated;
+select set_config('request.jwt.claim.sub', :coach2, false);
+select pg_temp.eq((select count(*) from admin_coaches()), 2, 'the owner sees every coach');
+select pg_temp.eq((select client_count from admin_coaches() where user_id = :coach), 1, 'the owner sees how many clients a coach has');
+select pg_temp.eq((select count(*) from admin_coaches() a, jsonb_array_elements(a.clients) c where a.user_id = :coach and c->>'name' = 'Dave'), 1, 'the owner sees client names');
+select pg_temp.must_fail('select admin_set_coach(' || quote_literal(:coach) || ', ''free'')', 'unknown status');
+select admin_set_coach(:coach, 'paused');
+
+select set_config('request.jwt.claim.sub', :coach, false);
+select pg_temp.eq((select count(*) from clients), 0, 'a paused coach sees no clients');
+select pg_temp.must_fail('select send_coach_workout(array[' || quote_literal(:dave) || ']::uuid[], ''W'', '''', ''[{"exerciseId":"squat","sets":3,"reps":5}]'')', 'a paused coach sends a workout');
+select pg_temp.must_fail('insert into messages (coach_id, client_id, body) values (auth.uid(), ' || quote_literal(:dave) || ', ''hi'')', 'a paused coach messages a client');
+select set_config('request.jwt.claim.sub', :bob, false);
+select pg_temp.must_fail('select join_coach((select v from pg_temp.vars where k = ''code''), ''Bob'', false)', 'a new client joins a paused coach');
+select set_config('request.jwt.claim.sub', :dave, false);
+select pg_temp.eq((select count(*) from coaches), 1, 'the client still sees their paused coach');
+update clients set summary = '{"w":5}' where user_id = auth.uid();
+select pg_temp.eq((select count(*) from clients where summary->>'w' = '5'), 1, 'the client still syncs');
+
+select set_config('request.jwt.claim.sub', :coach2, false);
+select admin_set_coach(:coach, 'trial', 30);
+select set_config('request.jwt.claim.sub', :coach, false);
+select pg_temp.eq((select count(*) from clients), 1, 'more trial days switch the coach back on');
+reset role;
+update coaches set trial_ends_at = now() - interval '1 day' where user_id = :coach;
+set role authenticated;
+select pg_temp.eq((select count(*) from clients), 0, 'an ended trial locks the coach');
+select set_config('request.jwt.claim.sub', :coach2, false);
+select admin_set_coach(:coach, 'active');
+select set_config('request.jwt.claim.sub', :coach, false);
+select pg_temp.eq((select count(*) from clients), 1, 'an active coach has no end date');
+reset role;
